@@ -1,0 +1,44 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    defaults:
+      run:
+        shell: bash
+        working-directory: /home/ec2-user/aws-node-deployment
+
+    steps:
+      - name: Pull latest code
+        run: git pull --ff-only origin main
+
+      - name: Write environment configuration
+        env:
+          APP_ENV: ${{ secrets.APP_ENV }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APP_ENV:-}" ]]; then
+            echo "APP_ENV secret is missing or empty" >&2
+            exit 1
+          fi
+          printf '%s' "$APP_ENV" > .env
+          chmod 600 .env
+
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+
+      - name: Restart application with PM2
+        run: |
+          set -euo pipefail
+          if pm2 describe node-api >/dev/null 2>&1; then
+            pm2 restart node-api --update-env
+          else
+            pm2 start index.js --name node-api
+          fi
+          pm2 save
